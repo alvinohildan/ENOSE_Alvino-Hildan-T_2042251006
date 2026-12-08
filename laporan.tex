@@ -1,0 +1,203 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[a4paper,left=30mm,right=25mm,top=27mm,bottom=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath,amsmath,graphicx,booktabs,tabularx,array,float,caption,hyperref,xcolor}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue}
+\captionsetup{font=small,labelfont=bf}
+\emergencystretch=2em\setlength{\parindent}{1.25cm}\setlength{\parskip}{3pt}\linespread{1.15}
+\renewcommand{\contentsname}{Daftar Isi}\renewcommand{\figurename}{Gambar}\renewcommand{\tablename}{Tabel}\renewcommand{\refname}{Daftar Pustaka}\renewcommand{\abstractname}{Abstrak}
+\begin{document}
+\begin{titlepage}\centering
+\vspace*{.9cm}
+{\Large\bfseries LAPORAN PENGOLAHAN SINYAL\\[3pt] ELECTRONIC NOSE PADA DELAPAN DATASET\par}
+\vspace{.45cm}{\large Sistem Pengolahan Sinyal\par}
+\vspace{1.7cm}\includegraphics[width=5.7cm]{logo_its.png}\par
+\vspace{.95cm}Disusun oleh :\par\vspace{.22cm}
+Alvino Hildan T.\\2042251006\par
+\vspace{.9cm}Dosen Pengampu :\par\vspace{.22cm}
+Ahmad Radhy, S.Si., M.Si.\par
+\vspace{.9cm}Departemen Teknik Instrumentasi\\[4pt]
+Program Studi Sarjana Terapan Teknologi Rekayasa Instrumentasi\\[4pt]
+Fakultas Vokasi\\[4pt]Institut Teknologi Sepuluh Nopember\\[4pt]2026
+\vfill\end{titlepage}
+\pagenumbering{roman}
+\begin{abstract}
+Pengolahan sinyal electronic nose (e-nose) dilakukan terhadap delapan kelompok data publik dalam arsip yang diberikan pada mata kuliah Sistem Pengolahan Sinyal. Penelitian komputasional ini menerapkan audit data, operasi kombinasi kanal yang telah distandardisasi, konvolusi, penyaringan digital, transformasi Fourier diskret, estimasi spektrum daya, analisis waktu--frekuensi, dan ekstraksi fitur sesuai dua materi Ahmad Radhy. Setiap rekaman dipisahkan berdasarkan identitas eksperimen. Frekuensi temporal hanya digunakan apabila sumbu waktu dapat ditetapkan; campuran NH$_3$--H$_2$ dan pork dilaporkan dalam siklus per sampel, modulasi termal dalam siklus per volt, serta data buah/sayur tidak ditransformasi langsung karena interval tidak seragam. Data mentah dipertahankan dan keluaran berupa CSV per rekaman, tabel audit, fitur, grafik, dan kode Python yang dapat dijalankan kembali.
+Sebanyak 1682 rekaman atau deret kanal-objek dianalisis. Hasil menunjukkan bahwa penghalusan menurunkan variasi beda-sampel dengan derajat berbeda, namun tidak membuktikan peningkatan akurasi sensor. Validasi terpisah berdasarkan potongan daging, kondisi campuran, rekaman, dan identitas objek digunakan sesuai ketersediaan metadata. Data kalibrasi yang mengandung nilai ekstrem ditandai, bukan dihapus secara diam-diam.
+\par\textbf{Kata kunci:} electronic nose, konvolusi, DFT, Savitzky--Golay, filter digital, validasi.\end{abstract}
+\clearpage\tableofcontents\clearpage\pagenumbering{arabic}
+\section{Pendahuluan}
+\subsection{Latar belakang}
+Electronic nose menggabungkan beberapa sensor yang memiliki respons silang terhadap molekul gas. Informasi mengenai karakteristik sampel bukan diperoleh dari satu sensor yang sepenuhnya selektif, tetapi dari pola respons beberapa kanal. Dalam pengukuran instrumentasi, respons yang tersimpan dapat mengandung offset, perubahan lambat, derau elektronika, kuantisasi, maupun gangguan komunikasi. Modul pengolahan sinyal e-nose menempatkan konvolusi, DFT dan filter digital sebagai tahapan penting sebelum ekstraksi fitur dan pengambilan keputusan \cite{modul}. Materi SPS dasar menekankan bahwa data yang sama panjang belum tentu memiliki kesamaan waktu atau satuan; pengolahan harus diawali audit sumbu dan identitas eksperimen \cite{slide}.
+
+Delapan dataset memberikan kasus yang berbeda. Data daging memiliki tren panjang, adulterasi memiliki keluaran ADC bertangga, campuran gas tidak menyertakan waktu sampling, data mixed memiliki transien, larik polimer merekam respons berulang, data staircase berupa respons terhadap perubahan tegangan pemanas, data kalibrasi memuat artefak dan pergeseran antarbatch, sedangkan buah dan sayur memiliki interval waktu tidak seragam. Karena karakteristik tersebut, satu filter yang diterapkan secara seragam tidak dapat dianggap tepat untuk seluruh kelompok.
+\subsection{Rumusan masalah}
+\begin{enumerate}\item Bagaimana struktur, sumbu, dan validitas delapan dataset dapat diperiksa sebelum pengolahan?\item Bagaimana kombinasi sinyal, konvolusi, transformasi Fourier, dan filter diterapkan tanpa mengubah identitas eksperimen?\item Bagaimana pengaruh filter terhadap bentuk respons, variasi beda-sampel dan spektrum serta batas interpretasinya?\end{enumerate}
+\subsection{Tujuan dan batasan}
+Tujuan pekerjaan adalah menghasilkan data olahan yang dapat ditelusuri ke file asli, membandingkan dua metode penghalusan, memvisualisasikan domain asli dan frekuensi yang sah, serta menguji hasil komputasi. Laporan mengutamakan pengolahan sinyal luring dengan Python dan studi validasi dasar. Tidak dilakukan pengukuran fisik baru, tidak diasumsikan adanya ground truth sinyal bebas derau, dan hasil tidak dimaksudkan sebagai validasi instrumen lapangan. Paket ini bukan implementasi lengkap perangkat lunak Qt dua backend maupun seluruh proyek P1--P8 pada Bab 7 modul.
+\section{Dasar teori}
+\subsection{Representasi dan kombinasi sinyal}
+Model respons sensor diskret pada modul dinyatakan sebagai
+\begin{equation}y[n]=(c*h)[n]+d[n]+v[n]+s[n],\end{equation}
+dengan $c$ profil konsentrasi, $h$ respons impuls, $d$ drift, $v$ derau dan $s$ artefak impulsif. Sumbu waktu $t=nT_s$ memerlukan periode sampling yang diketahui, $f_s=1/T_s$. Sumbu indeks bukan waktu dalam detik. Dalam data staircase, sumbu justru tegangan pemanas.
+
+Operasi penjumlahan, selisih dan perkalian dilakukan pada indeks yang berpasangan. Karena skala antar sensor berbeda, untuk demonstrasi bentuk dipakai standardisasi $z_i[n]=(x_i[n]-\bar x_i)/\sigma_i$, dengan simpangan baku populasi dalam kode. Kanal konstan diberi $z_i=0$. Operasi yang dihitung ialah
+\begin{equation}z_+[n]=\frac{z_1[n]+z_2[n]}{2},\quad z_-[n]=z_1[n]-z_2[n],\quad z_\times[n]=z_1[n]z_2[n].\end{equation}
+Korelasi respons tidak dapat ditafsirkan langsung sebagai korelasi derau. Pengalian dengan jendela juga bukan penghalusan berbasis konvolusi \cite{slide}.
+\subsection{Konvolusi dan filter digital}
+Untuk sistem LTI, dekomposisi masukan sebagai $x[n]=\sum_m x[m]\delta[n-m]$ dan sifat linear serta invariansi waktu menghasilkan
+\begin{equation}y[n]=\sum_{m=-\infty}^{\infty}x[m]h[n-m].\end{equation}
+Untuk $N$ sampel dan $M$ tap, panjang konvolusi penuh adalah $N+M-1$. Implementasi shift-and-add menambahkan $x[i]h[j]$ ke $y[i+j]$. Moving average (MA) memakai $h[j]=1/M$ dengan $0\leq j<M$. Filter simetris kausal mempunyai delay $(M-1)/2$ sampel; versi terpusat yang dipakai untuk perbandingan luring tidak kausal. Refleksi pada batas menghindari jatuhnya amplitudo akibat penambahan nol.
+
+Savitzky--Golay (SG) menghitung aproksimasi polinomial lokal. Untuk matriks Vandermonde $A_{ij}=k_i^j$, koefisien regresi $\hat c=(A^TA)^{-1}A^Tx$. Nilai pusat diambil dari $\hat c_0$, sedangkan turunan pertama diperoleh dari $\hat c_1/T_s$. SG menjaga kurvatur lebih baik daripada MA untuk beberapa bentuk transien. Filter median mengganti nilai dengan median lingkungan; operasi ini nonlinear dan tepat untuk gangguan impulsif pendek, tetapi tidak memulihkan saturasi panjang.
+
+Filter Butterworth analog orde $p$ mempunyai respons $|H_a(j\Omega)|^2=[1+(\Omega/\Omega_c)^{2p}]^{-1}$. Transformasi bilinear $s=\frac{2}{T_s}\frac{z-1}{z+1}$ mengubah prototipe analog ke digital. Pemrosesan maju--mundur (sosfiltfilt) menghasilkan fasa nol dengan magnitudo efektif $|H|^2$; metode ini bersifat luring, bukan algoritma real-time. FIR Hamming diperlihatkan sebagai pembanding desain, bukan filter akhir seluruh dataset \cite{modul}.
+
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/filter_response.png}\caption{Contoh respons magnitudo rancangan filter pada sumbu frekuensi ternormalisasi. Butterworth 4 ditampilkan sebagai respons efektif maju--mundur.}\end{figure}
+\subsection{DFT, FFT dan analisis spektral}
+DFT dan inversnya didefinisikan
+\begin{align}X[k]&=\sum_{n=0}^{N-1}x[n]e^{-j2\pi kn/N},\\x[n]&=\frac{1}{N}\sum_{k=0}^{N-1}X[k]e^{j2\pi kn/N}.\end{align}
+Algoritma FFT mengurangi kompleksitas DFT langsung dari $O(N^2)$ menjadi sekitar $O(N\log N)$. Untuk sumbu seragam dengan jarak $\Delta u$, bin frekuensi $f_k=k/(N\Delta u)$; jarak bin $1/(N\Delta u)$ bukan jaminan pemisahan dua komponen yang berdekatan. Zero padding hanya merapatkan grid spektrum. Pada plot amplitudo, rerata sinyal dikurangi dan jendela Hann periodik $w[n]=0.5-0.5\cos(2\pi n/N)$ digunakan. Magnitudo satu sisi dibagi $\sum_n w[n]$ dan dikalikan dua untuk bin interior, bukan DC dan Nyquist.
+
+PSD Welch memperkirakan spektrum daya dengan membagi data ke segmen tumpang tindih dan merata-ratakan periodogram berjendela. PSD memiliki satuan kuadrat unit amplitudo per unit frekuensi. STFT mempertahankan informasi waktu dengan transformasi pada jendela yang bergeser:
+\begin{equation}S[m,k]=\sum_{n=0}^{L-1}w[n]x[n+mR]e^{-j2\pi kn/L}.\end{equation}
+Parseval digunakan untuk memeriksa konservasi energi matematis $\sum_n|x[n]|^2=\frac1N\sum_k|X[k]|^2$. Ini bukan energi fisik tanpa model besaran dan faktor waktu \cite{slide}.
+\subsection{Fitur dan ukuran evaluasi}
+Rerata, nilai minimum/maksimum relatif terhadap referensi awal, nilai akhir, integral trapesium, kemiringan maksimum, dan magnitudo delapan koefisien DFT ($|X[k]|/N$) disimpan per kanal. Referensi awal adalah rerata 5\% sampel pertama dari sinyal hasil filter; tidak diasumsikan sebagai udara bersih. Integral dan kemiringan dihitung hanya pada sumbu seragam. Kekasaran (roughness) dihitung dari RMS beda sampel:
+\begin{equation}R(x)=\sqrt{\frac{1}{N-1}\sum_{n=1}^{N-1}(x[n]-x[n-1])^2}.\end{equation}
+Rasio $R(y)/R(x)$ dan RMS residual $\sqrt{\sum_n(x[n]-y[n])^2/N}$ mengukur perubahan bentuk, bukan kesalahan terhadap nilai benar. Model klasifikasi dievaluasi melalui akurasi; regresi menggunakan MAE dan $R^2$. Standardisasi fitur model diestimasi hanya pada fold pelatihan.
+\clearpage\section{Metodologi pengolahan}
+\subsection{Sumber dan audit data}
+Sumber utama adalah arsip Data Sensor Gas yang memuat Datasets.zip dan delapan direktori. Seluruh file asli disalin tanpa perubahan konten ke delapan arsip raw. File duplikat arsip internal dan metadata sistem operasi dipertahankan pada raw tetapi tidak dihitung ulang sebagai rekaman. Python membaca workbook per lembar, CSV per file atau kondisi, HDF5 per rekaman, dan TXT berdasarkan struktur kode sumber pendamping. Hasil sensor dipisahkan dari label, TVC, suhu, kelembapan dan variabel lingkungan. Tabel berikut didapat dari pembacaan file, bukan dari angka contoh modul.
+\begin{table}[H]\centering\caption{Inventaris aktual seluruh dataset. N merupakan median panjang rekaman.}\small\begin{tabularx}{\textwidth}{Xrrrr}\toprule Dataset & Rekaman & Baris & Kanal & Median N\\\midrule
+Daging sapi (beef cuts) & 12 & 26640 & 11 & 2220\\
+Adulterasi daging (pork) & 420 & 32400 & 8 & 60\\
+Campuran NH$_3$--H$_2$ & 35 & 52535 & 10 & 1501\\
+Mixed explosives & 420 & 126000 & 6 & 300\\
+Larik polimer & 1 & 3800 & 56 & 3800\\
+Modulasi termal staircase & 99 & 1485 & 30 & 15\\
+Kalibrasi bahan kimia & 419 & 609374 & 39 & 1454\\
+Kualitas buah dan sayur & 276 & 18174 & 1--6 & 59\\
+\bottomrule\end{tabularx}\end{table}
+\subsection{Alur program}
+\begin{enumerate}\item Baca format asli, pisahkan identitas dan label, serta tentukan koordinat pengukuran.\item Periksa nilai nonfinite, selisih timestamp, jumlah kanal, dan panjang rekaman. Pada kalibrasi, nilai di bawah $-1000$ ditandai mengikuti latihan modul; kanal dikeluarkan jika lebih dari 1\% invalid atau terdapat rentetan lebih dari lima sampel invalid. Gap pendek pada kanal yang tersisa diinterpolasi menurut indeks; nilai ekstrem bukan otomatis bukti saturasi perangkat.\item Hitung kombinasi dua kanal terstandardisasi dalam rekaman yang sama. Pilih MA pembanding dan filter utama; filter buah dibatasi pada sesi/label yang sama.\item Kurangi referensi awal untuk fitur respons; hitung DFT dan PSD hanya ketika sumbu mendukung. Simpan setiap hasil, audit, fitur dan grafik.\item Uji konvolusi manual, kesetaraan DFT langsung dengan FFT, amplitudo satu sisi dan Parseval; lakukan validasi model berdasarkan unit eksperimen yang tersedia.\end{enumerate}
+\subsection{Parameter dan satuan}
+\begin{table}[H]\centering\small\caption{Parameter filter utama dan pembanding. MA menggunakan panjang jendela yang sama.}\begin{tabularx}{\textwidth}{XXl}\toprule Dataset & Filter utama & Sumbu\\\midrule
+Daging sapi (beef cuts) & SG 15, p=2 & 60 s\\
+Adulterasi daging (pork) & SG 5, p=2 & indeks\\
+Campuran NH$_3$--H$_2$ & SG 15, p=2 & indeks\\
+Mixed explosives & Butterworth 4, 0,03 Hz & 1 s (modul)\\
+Larik polimer & SG 9, p=2 & 30 s\\
+Modulasi termal staircase & SG 5, p=2 & 0,2 V\\
+Kalibrasi bahan kimia & Median 5 & timestamp; nominal 1 s\\
+Kualitas buah dan sayur & Median 3 per sesi & timestamp tidak seragam\\
+\bottomrule\end{tabularx}\end{table}
+MA untuk mixed menggunakan 9 sampel; untuk buah menggunakan 3 sampel dalam sesi. Pemilihan parameter merupakan keputusan rancangan awal yang mengikuti karakteristik pada Bab 2--4 modul, bukan hasil optimasi menyeluruh. Untuk kalibrasi yang tidak seragam, penghalusan berbasis urutan baris dipertahankan sebagai operasi indeks, bukan filter temporal dengan cutoff pasti. Untuk buah, batas sesi ditetapkan pada jeda lebih dari tiga kali median interval objek, timestamp tidak meningkat, atau perubahan label. Label yang tidak tersedia tetap Unknown; kolom level pada data NIR mango dipetakan ke label. Tidak dilakukan interpolasi lintas hari.
+\clearpage\section{Hasil pengolahan dan pembahasan}
+
+\subsection{Daging sapi (beef cuts)}
+Dua belas lembar workbook memiliki 2.220 pengamatan masing-masing, 11 kanal MQ dan dua kolom target TVC/Label. Kolom Minute dikonversi ke detik; $f_s=1/60$ Hz. SG (15,2) dibandingkan dengan MA 15. Penghalusan dipakai untuk mereduksi variasi cepat tanpa menghilangkan seluruh tren pembusukan. MA yang panjang dapat menggeser atau melebarkan perubahan kelas, sehingga tren tidak diperlakukan sebagai drift yang otomatis harus dibuang. Resolusi grid DFT $1/(2220\times60)=7,51\times10^{-6}$ Hz. Validasi tambahan menggunakan Ridge dan RidgeClassifier, 12 fold dengan satu potongan ditahan per fold. TVC dan label bukan bagian fitur; model menerima sebelas kanal hasil filter. Prediksi bersifat luring karena SG terpusat.
+
+\par Rekaman yang dibaca: 12; jumlah baris: 26640; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.1187 dan filter utama = 0.2045. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{4.Tenderloin}, kanal \texttt{MQ135}, 2220 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/beef.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta spektrum amplitudo satu sisi.}\end{figure}
+Validasi leave-one-cut-out menghasilkan MAE TVC 0.6165, $R^2=0.3857$, dan akurasi kelas 73.43\%. Semua 36 dari 36 ambang kelas memiliki kandidat transisi; median galat waktu absolut 194.5 menit. Kandidat diambil dari kemunculan pertama prediksi kelas setidaknya sebesar ambang label. Galat besar membatasi penggunaan sebagai deteksi transisi akurat.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/beef_validation.png}\caption{Prediksi TVC tenderloin dari model yang tidak dilatih menggunakan potongan tersebut.}\end{figure}
+\medskip
+\subsection{Adulterasi daging (pork)}
+Terdapat 420 file pengukuran, tujuh kode komposisi, delapan kanal MQ dan dua variabel lingkungan. Audit aktual menunjukkan 300 rekaman berisi 60 baris dan 120 rekaman (S010 dan S090) berisi 120 baris. Modul menyebut siklus 120 s dan 60 sampel, tetapi file tidak memuat timestamp dan dokumentasi arsip tidak konsisten dengan seluruh panjang tersebut. Karena itu sumbu yang dipakai ialah indeks dan siklus/sampel; kode S dipertahankan apa adanya tanpa memaksakan arah persentase babi. Seluruh data disimpan; model menggunakan 60 sampel pertama dari setiap file untuk mencegah panjang menjadi petunjuk kelas. MA 5 dan SG 5 membandingkan smoothing pada ADC yang terkuantisasi. Deskriptor Fourier, integral dan dither sintetis seragam $[-0.5,0.5]$ count turut dibandingkan, dengan seed 42.
+
+\par Rekaman yang dibaca: 420; jumlah baris: 32400; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.3527 dan filter utama = 0.6108. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{S000\_10}, kanal \texttt{MQ2}, 60 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/pork.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta spektrum amplitudo satu sisi.}\end{figure}
+\begin{table}[H]\centering\caption{Perbandingan fitur k-NN, lima fold. Simpangan baku adalah antar fold.}\begin{tabular}{lrr}\toprule Fitur & Rerata akurasi & SD\\\midrule
+raw\_time & 80.24\% & 4.03 poin\\
+SG\_time & 80.00\% & 3.14 poin\\
+DFT8 & 56.19\% & 7.77 poin\\
+integral & 54.05\% & 3.58 poin\\
+dither\_time & 79.52\% & 3.32 poin\\
+\bottomrule\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/pork_validation.png}\caption{Akurasi baseline pada 60 sampel pertama setiap rekaman. Dither merupakan eksperimen sintetis, bukan data baru.}\end{figure}
+\medskip
+\subsection{Campuran NH$_3$--H$_2$}
+Sebanyak 52.535 baris dibagi menjadi 35 kondisi berdasarkan pasangan Gas A dan Gas B, masing-masing 1.501 baris dengan sepuluh fitur. Sesuai slide 5, 31--34, waktu akuisisi dan satuan konsentrasi tidak dijelaskan dalam dokumen, maka frekuensi dilaporkan dalam siklus/sampel dan hasil regresi pada skala angka file. Kanal feature 8 dan feature 9 dari kondisi (75,75) dipakai untuk kombinasi. Korelasi yang tinggi menunjukkan kesamaan bentuk, bukan bukti bahwa derau independen atau sensor identik secara kimia. SG 15 dan MA 15 memperlihatkan pengaruh penghalusan yang relatif kecil pada bentuk respons. Regresi Ridge dua keluaran menggunakan leave-one-condition-out, dengan lima fitur per kanal dan standardisasi di tiap fold.
+
+\par Rekaman yang dibaca: 35; jumlah baris: 52535; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.8797 dan filter utama = 0.9772. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{A75.0\_B75.0}, kanal \texttt{feature 8}, 1501 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/nh3h2.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta spektrum amplitudo satu sisi.}\end{figure}
+Korelasi feature 8 dan feature 9 = 0.998608; varians rata-rata = 0.999304; varians selisih = 0.002783. MAE Gas A dan Gas B berturut-turut 13.402 dan 6.787 (skala file); $R^2$ = 0.9750 dan 0.9900. Hasil menunjukkan kemampuan interpolasi pola antarkondisi dalam arsip, bukan kalibrasi konsentrasi independen.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/nh3_combination.png}\caption{Kombinasi pointwise kanal 8 dan 9 pada kondisi (75,75).}\end{figure}
+\medskip
+\subsection{Mixed explosives}
+HDF5 berisi 420 rekaman dengan 300 sampel, enam kanal MOX serta satu kanal suhu yang disimpan terpisah dari fitur. Laju 1 Hz mengikuti tabel modul; tidak terdapat timestamp individual dalam HDF5. Butterworth orde 4 dengan cutoff 0,03 Hz diterapkan maju--mundur sebagai pengolahan luring. MA 9 merupakan pembanding. Kompensasi dinamik contoh $\hat c=y+\tau\dot y$ memakai $\tau=6$ s dari contoh modul, bukan estimasi konstanta waktu aktual seluruh kanal. Hasil kompensasi contoh disimpan sebagai CSV. Tidak dilaporkan akurasi deteksi karena data berlabel augmented tidak menyertakan pemetaan unit asli untuk memisahkan turunan dari eksperimen yang sama; validasi acak dapat mengalami kebocoran.
+
+\par Rekaman yang dibaca: 420; jumlah baris: 126000; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.4214 dan filter utama = 0.3306. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{R001}, kanal \texttt{MOX4}, 300 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/mixed.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta spektrum amplitudo satu sisi.}\end{figure}
+\medskip
+\subsection{Larik polimer}
+Workbook berisi 3.800 baris dan 56 kanal (8 IDA masing-masing 7 sensor). Dokumen pendamping menyatakan periode sampling 30 s dan satu siklus paparan/pembersihan 40 menit. Dengan demikian siklus nominal adalah 1,5 siklus/jam. SG 9 derajat 2 dibandingkan MA 9. Pada IDA1\_S1 dilakukan turunan SG, ambang median turunan ditambah 4 MAD, dan jarak kandidat minimal 40 sampel. Korelasi silang menggunakan 80 sampel awal sebagai templat terpusat dan dinormalisasi norma global. STFT menggunakan 128 sampel dan overlap 112 sampel (87,5\%). Kandidat onset bukan jumlah paparan yang terverifikasi. Workbook tidak memetakan setiap siklus ke label uap dan konsentrasi secara eksplisit, sehingga klasifikasi uap/regresi konsentrasi tidak dilaporkan.
+
+\par Rekaman yang dibaca: 1; jumlah baris: 3800; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.5415 dan filter utama = 0.7097. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{array}, kanal \texttt{IDA1\_S1}, 3800 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/polymer.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta spektrum amplitudo satu sisi.}\end{figure}
+Terdeteksi 27 kandidat onset dengan parameter tersebut. Validasi jumlah deteksi benar dan palsu memerlukan anotasi siklus yang akurat.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/polymer_stft.png}\caption{STFT IDA1-S1 dalam siklus per jam, memperlihatkan struktur energi yang berubah selama rekaman.}\end{figure}
+\medskip
+\subsection{Modulasi termal staircase}
+Berkas data.xlsx memiliki 99 baris dan 450 kolom. Berdasarkan dataset introduction, 450 kolom diubah menjadi matriks 15 tegangan $\times$ 30 sensor untuk setiap rekaman. Tegangan 2,6--5,4 V dengan kenaikan 0,2 V bukan sumbu waktu. DFT bersatuan siklus/V dengan jarak bin $1/(15\times0,2)=0,333$ siklus/V dan Nyquist 2,5 siklus/V. SG 5 dan MA 5 dibandingkan; turunan yang dihitung adalah perubahan terhadap tegangan, bukan kecepatan respons temporal. Label.xlsx dipakai untuk klasifikasi k-NN dengan validasi silang lima fold berstrata. Hasil adalah baseline tingkat rekaman; metadata hubungan ulangan antarsampel tidak lengkap.
+
+\par Rekaman yang dibaca: 99; jumlah baris: 1485; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.7009 dan filter utama = 0.9763. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{R001}, kanal \texttt{S01}, 15 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/thermal.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta spektrum amplitudo satu sisi.}\end{figure}
+Rerata akurasi lima fold k-NN adalah 90.84\% dengan simpangan baku 5.10 poin persentase. Hasil tidak menunjukkan performa pada bau baru yang belum pernah dilatih.
+\medskip
+\subsection{Kalibrasi bahan kimia}
+Data TXT dibaca berdasarkan posisi kolom 5--50 (indeks nol) sesuai kode pendamping: tujuh kanal lingkungan dan 39 kanal gas. Nama file mengandung tanggal, kode bahan kimia, kadar nominal dan ulangan. Direktori dua batch dibaca tanpa memproses ulang arsip duplikat. Timestamp diperiksa; sebagian deret memiliki timestamp berulang atau lompatan. Median 5 pada urutan baris dibandingkan dengan MA 5. Nilai di bawah $-1000$ digunakan sebagai indikator QC konservatif, bukan identifikasi pasti kerusakan. Kanal dengan rentetan panjang atau fraksi invalid tinggi ditandai kosong pada keluaran; interpolasi indeks hanya untuk gap singkat pada kanal lain. Silhouette antarbatch dihitung eksploratif per bahan kimia pada rekaman yang semua kanal valid dan waktunya seragam; konsentrasi dapat menjadi perancu dan hasil bukan bukti koreksi drift. Tidak diterapkan koreksi lintas batch berbasis gas acuan tanpa desain validasi tambahan.
+
+\par Rekaman yang dibaca: 419; jumlah baris: 609374; kanal yang dikeluarkan: 392; median rasio roughness MA = 0.4754 dan filter utama = 0.6623. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{20220414-bingtong-30ppm-1}, kanal \texttt{G01}, 1454 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/calibration.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta audit interval timestamp.}\end{figure}
+Audit menemukan 107418 nilai di bawah ambang QC dan 392 kanal-rekaman dikeluarkan pada 192 rekaman. Hanya 118 dari 419 rekaman lolos syarat sumbu seragam untuk FFT. Jumlah file aktual 419, berbeda satu dari ringkasan modul (418).
+\begin{table}[H]\centering\caption{Silhouette antarbatch eksploratif pada subset valid.}\begin{tabular}{lr}\toprule Kode kimia & Silhouette\\\midrule
+ben & 0.645\\
+siqingfunan & 0.466\\
+yibingcun & 0.449\\
+zhengjiwan & 0.398\\
+jiaben & 0.377\\
+yichun & 0.208\\
+\bottomrule\end{tabular}\end{table}
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/calibration_psd.png}\caption{PSD Welch untuk satu kanal valid dengan timestamp seragam.}\end{figure}
+\medskip
+\subsection{Kualitas buah dan sayur}
+Empat file per komoditas mencakup tiga sensor gas dan satu AS7263 dengan enam komponen optik. Nilai bertipe object:value dipisahkan menjadi identitas dan amplitudo, lalu diurutkan menurut timestamp di masing-masing sensor/objek. Komponen NIR adalah enam kanal spektral optik pada satu timestamp, bukan enam cuplikan temporal. Terdapat 40 CSV; beberapa tidak memiliki label. Label yang hilang tidak direka, sehingga data tetap tersedia untuk audit tetapi tidak dipakai sebagai target klasifikasi. Median 3 dan MA 3 hanya diterapkan pada sesi dengan minimal tiga titik. FFT temporal tidak diterapkan karena sampling tidak seragam; data tidak disambung lintas jeda. Fusi dilakukan sebagai median per identitas objek dan label kematangan, bukan penyelarasan simultan antar sensor. Model k-NN 3 menggunakan GroupKFold 5, dengan seluruh data objek yang sama berada pada fold yang sama. Ini analisis eksploratif, bukan validasi antarkomoditas atau real-time.
+
+\par Rekaman yang dibaca: 276; jumlah baris: 18174; kanal yang dikeluarkan: 0; median rasio roughness MA = 0.6117 dan filter utama = 0.9452. Rasio dihitung per kanal dengan roughness mentah nonnol, lalu diambil median. Contoh grafik memakai rekaman \texttt{mq135-gas-apple\_apple1}, kanal \texttt{mq135}, 156 sampel. Angka-angka ini berasal dari pemrosesan arsip aktual.
+\begin{figure}[H]\centering\includegraphics[width=.94\textwidth,height=.46\textheight,keepaspectratio]{figures/fruit.png}\caption{Perbandingan sinyal sebelum dan setelah filter, residual, serta audit interval timestamp.}\end{figure}
+Sebanyak 2873 sesi/segmen ditemukan. Contoh MQ135 apple1 memiliki median interval 67 detik. Fusi menghasilkan 193 pasangan objek-label, 119 pasangan berlabel lengkap sembilan fitur dari 69 objek keseluruhan. Akurasi GroupKFold lima fold adalah 81.51\%. Tidak ada interpolasi temporal lintas sensor; penggabungan ini berlaku pada tingkat ringkasan objek-label.
+\medskip
+\clearpage\section{Analisis lintas dataset dan validasi algoritma}
+\begin{table}[H]\centering\small\caption{Rasio roughness dan status frekuensi dari seluruh rekaman. Nilai lebih kecil berarti sinyal lebih halus, bukan error sensor lebih kecil.}\begin{tabularx}{\textwidth}{Xrrr}\toprule Dataset & MA/raw & Final/raw & Rekaman seragam\\\midrule
+Daging sapi (beef cuts) & 0.119 & 0.204 & 12/12\\
+Adulterasi daging (pork) & 0.353 & 0.611 & 420/420\\
+Campuran NH$_3$--H$_2$ & 0.880 & 0.977 & 35/35\\
+Mixed explosives & 0.421 & 0.331 & 420/420\\
+Larik polimer & 0.542 & 0.710 & 1/1\\
+Modulasi termal staircase & 0.701 & 0.976 & 99/99\\
+Kalibrasi bahan kimia & 0.475 & 0.662 & 118/419\\
+Kualitas buah dan sayur & 0.612 & 0.945 & 0/276\\
+\bottomrule\end{tabularx}\end{table}
+Perbandingan menunjukkan bahwa MA umumnya lebih kuat dalam mereduksi beda-sampel, tetapi SG dapat mempertahankan detail transien dan bentuk respons. Butterworth maju--mundur menekan komponen cepat pada mixed tanpa delay fasa efektif pada pengolahan luring. Median mengatasi pencilan pendek, tetapi rasio yang lebih rendah tidak dapat dipandang sebagai pengurangan derau yang terukur karena tidak ada sinyal referensi bebas derau. Untuk buah, rasio roughness menggambarkan perubahan antarbaris, bukan turunan temporal. Fitur integral, slope dan DFT dikosongkan pada sumbu tidak seragam.
+\subsection{Uji numerik}
+Pada konvolusi $x=[1,2,3]$ dan $h=[1,-1,2]$, algoritma shift-and-add memberikan $[1,1,3,1,6]$, sama dengan contoh slide 52. Uji sinusoid 64 sampel dengan amplitudo 2 dan bin 5 memeriksa amplitudo satu sisi, DFT langsung versus FFT, dan Parseval. Semua assertion pada selftest lulus saat program dijalankan. 
+Galat maksimum DFT langsung terhadap FFT adalah 3.675e-13; galat absolut Parseval sintetis 0. Maksimum galat relatif Parseval dari rekaman yang memenuhi syarat adalah 4.475e-14. Nilai kecil ini menunjukkan konsistensi aritmetika, bukan akurasi sensor.
+\subsection{PSD Welch dan batas interpretasi}
+PSD Welch disimpan sebagai tabel untuk rekaman contoh yang memiliki sumbu seragam. Segmen maksimum 128 sampel dengan Hann dan overlap bawaan 50\%; untuk rekaman lebih pendek panjang segmen disesuaikan. Berikut contoh untuk beef dan campuran gas. Pada campuran gas sumbu tetap indeks; tidak digunakan satuan Hz. Grafik PSD lain terdapat pada folder figures.
+\begin{figure}[H]\centering\includegraphics[width=.86\textwidth,height=.46\textheight,keepaspectratio]{figures/beef_psd.png}\caption{Estimasi PSD Welch pada contoh daging sapi.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=.86\textwidth,height=.46\textheight,keepaspectratio]{figures/nh3h2_psd.png}\caption{Estimasi PSD pada kondisi campuran gas (siklus/sampel).}\end{figure}
+\clearpage\section{Keterbatasan dan kesimpulan}
+\subsection{Keterbatasan}
+Perbedaan antara metadata dan file asli (panjang pork, jumlah kalibrasi, timestamp) dicatat secara eksplisit. Nilai awal tidak membuktikan baseline bersih; unit konsentrasi NH$_3$--H$_2$ dan frekuensi temporal pork tidak dipastikan. Artefak panjang tidak dipulihkan. Hasil mixed menggunakan parameter model ilustratif, bukan pengujian keputusan dini. Label siklus polimer tidak tersedia secara eksplisit dan koreksi drift lintas batch belum divalidasi. Pada buah tidak dilakukan resampling temporal karena tidak tersedia dasar yang cukup untuk interpolasi antarjeda panjang; fusi menggunakan agregat objek-label. Validasi model pork dan staircase bersifat baseline pada unit rekaman, bukan pengujian pada pengambilan sampel independen. Seluruh model dan filter merupakan pemrosesan luring; hasil belum membuktikan kemampuan deployment real-time. Kode yang benar-benar dijalankan adalah Python dengan NumPy/SciPy; implementasi GUI Qt dan uji lintas bahasa Rust tidak dilakukan dalam paket ini.
+\subsection{Kesimpulan}
+Delapan kelompok data berhasil dibaca, diaudit, dan diproses secara terpisah. Operasi kombinasi, konvolusi/filter dan analisis frekuensi dapat diterapkan sesuai koordinat yang tersedia. MA, SG, Butterworth dan median menunjukkan kompromi antara kehalusan dan bentuk respons; pengurangan roughness tidak dapat disamakan dengan peningkatan ketelitian. Validasi berbasis unit eksperimen dan uji numerik membantu membatasi inferensi, terutama untuk data campuran, daging dan buah. Hasil akhir berupa data raw yang tidak diubah, CSV terolah, tabel fitur dan audit, grafik, serta kode yang dapat dijalankan ulang. Pengembangan berikutnya perlu memperbaiki dokumentasi label dan sampling, melakukan pemodelan lintas batch dan menguji kinerja dengan data eksperimen independen.
+\section{Petunjuk reproduksi}
+Di direktori paket, instal dependensi melalui \texttt{python -m pip install -r} \texttt{code/requirements.txt}. Jalankan \texttt{python code/process.py} untuk membentuk ulang semua keluaran dari delapan arsip raw, kemudian \texttt{python code/extra.py} untuk validasi tambahan dan grafik PSD, lalu \texttt{python} \path{code/calibration_example.py} untuk PSD kalibrasi. Jalankan \texttt{python} \path{code/make_report.py} untuk menghasilkan naskah LaTeX. Dari folder report, jalankan \texttt{pdflatex laporan.tex} dua kali untuk daftar isi. File signals berisi kanal hasil filter dan metadata; audit.csv berisi status rekaman; features.csv berisi fitur per kanal dan parameter sumbu; combinations.csv berisi statistik pasangan kanal. Nilai kosong menandai besaran yang tidak dihitung atau kanal yang dikeluarkan.
+\begin{thebibliography}{9}
+\bibitem{modul} A. Radhy, \emph{Pengolahan Sinyal Electronic Nose: Konvolusi, DFT, dan Filter Digital Lanjut dengan Python, Rust, dan Qt}, edisi 1, Departemen Teknik Instrumentasi ITS, November 2026. Bab 1--7.
+\bibitem{slide} A. Radhy, \emph{Sistem Pengolahan Sinyal: Kombinasi Sinyal, Konvolusi, dan DFT}, materi 160 slide, Departemen Teknik Instrumentasi ITS, 2026. Slide 5--14, 31--34, 45--53, 137--139 dan 153--160.
+\bibitem{data} Arsip \emph{Datasets.zip}, delapan kelompok data e-nose dan dokumen pendamping, berkas unggahan untuk tugas SPS, 2026. Sumber data asli tersimpan pada folder raw.\end{thebibliography}
+\end{document}
